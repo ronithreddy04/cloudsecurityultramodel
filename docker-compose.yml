@@ -1,0 +1,43 @@
+version: "3.8"
+
+services:
+  minio:
+    image: quay.io/minio/minio:latest
+    environment:
+      MINIO_ROOT_USER: "${MINIO_ROOT_USER}"
+      MINIO_ROOT_PASSWORD: "${MINIO_ROOT_PASSWORD}"
+    ports:
+      - "9000:9000"
+      - "9001:9001"
+    volumes:
+      - minio-data:/data
+    command: server /data --console-address ":9001"
+
+  backend:
+    build: .
+    env_file:
+      - .env
+    environment:
+      S3_ENDPOINT: "http://minio:9000"
+      S3_ACCESS: "${MINIO_ROOT_USER}"
+      S3_SECRET: "${MINIO_ROOT_PASSWORD}"
+      S3_BUCKET: "${S3_BUCKET}"
+      S3_REGION: "${S3_REGION}"
+      SUPABASE_URL: "${SUPABASE_URL}"
+      MASTER_WRAP_KEY_B64: "${MASTER_WRAP_KEY_B64}"
+    ports:
+      - "5000:5000"
+    depends_on:
+      - minio
+
+  frontend:
+    image: nginx:alpine
+    ports:
+      - "8080:80"
+    volumes:
+      - ./frontend:/usr/share/nginx/html:ro
+    depends_on:
+      - backend
+
+volumes:
+  minio-data:

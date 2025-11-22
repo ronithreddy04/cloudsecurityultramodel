@@ -1,0 +1,386 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8" />
+  <title>Secure Cloud Storage </title>
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <style>
+    :root{
+      --bg-overlay: rgba(6,10,25,0.6);
+      --card-bg: rgba(8,12,20,0.55);
+      --card-border: rgba(181, 7, 7, 0.06);
+      --muted: #9aa4b2;
+      --accent: #4fc3f7;
+      --accent-2: #1976d2;
+      --danger: #ff6b6b;
+      --glass-blur: 10px;
+    }
+
+    html,body{height:100%;margin:0;font-family:Inter,ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial;color:#e6eef8;}
+    body{
+      background-image: url("images/background.png");
+      background-size: cover;
+      background-position: center;
+      background-repeat: no-repeat;
+      position:relative;
+      padding: 36px;
+      box-sizing:border-box;
+    }
+    /* dark overlay for contrast */
+    body::before{
+      content:"";
+      position:fixed; inset:0;
+      background: linear-gradient(180deg, rgba(4,8,16,0.55), rgba(2,6,18,0.6));
+      z-index:0; pointer-events:none;
+    }
+
+    .container{ position:relative; z-index:1; max-width:1100px; margin:0 auto; }
+
+    header{ display:flex; align-items:center; justify-content:space-between; gap:12px; margin-bottom:18px; }
+    header .brand{ display:flex; flex-direction:column; }
+    header h1{ margin:0; font-size:20px; font-weight:700; color:#f8fbff; letter-spacing:-0.2px;}
+    header .subtitle{ margin-top:4px; font-size:13px; color:var(--muted); }
+
+    /* layout grid */
+    .grid{ display:grid; grid-template-columns: 1fr; gap:18px; }
+    @media(min-width:980px){ .grid{ grid-template-columns: 360px 1fr; } }
+
+    /* glass card (dark) */
+    .card{
+      background: linear-gradient(180deg, rgba(12,16,24,0.64), rgba(8,12,18,0.5));
+      border-radius:14px;
+      padding:18px;
+      box-shadow: 0 10px 40px rgba(2,6,20,0.6);
+      border: 1px solid var(--card-border);
+      backdrop-filter: blur(var(--glass-blur)) saturate(1.08);
+      -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(1.08);
+    }
+    .card h3{ margin:0 0 10px 0; font-size:15px; color:#eaf6ff; }
+
+    .muted{ color:var(--muted); font-size:13px; }
+    .row{ margin:8px 0; display:flex; gap:8px; align-items:center; }
+    input[type="text"], input[type="password"], input[type="file"], input[id="downloadFileId"]{
+      width:100%; padding:9px 10px; border-radius:10px; border:none; background:rgba(255,255,255,0.03); color:#eaf6ff;
+      box-sizing:border-box; font-size:14px;
+    }
+
+    .btn{ padding:8px 14px; border-radius:10px; border:none; cursor:pointer; background: linear-gradient(180deg,var(--accent),var(--accent-2)); color:#042238; font-weight:700; }
+    .btn.danger{ background: linear-gradient(180deg,var(--danger),#d64545); color:#210909; }
+    .file-row{ display:flex; gap:8px; align-items:center; }
+
+    #fileList .fileItem{ display:flex; align-items:center; justify-content:space-between; gap:12px; padding:10px; border-radius:10px; background: linear-gradient(180deg, rgba(255,255,255,0.02), rgba(255,255,255,0.01)); border:1px solid rgba(255,255,255,0.02); }
+    #fileList .fileMeta{ color:var(--muted); font-size:13px; margin-top:6px; }
+
+    footer{ margin-top:16px; color:var(--muted); font-size:13px; }
+
+    /* spinner */
+    .spinner{
+      width:20px; height:20px; border-radius:50%; border:3px solid rgba(255,255,255,0.08); border-top-color: #9ee8ff; animation: spin 1s linear infinite; display:inline-block; vertical-align:middle;
+    }
+    @keyframes spin{ to{ transform: rotate(360deg);} }
+
+    /* progress bar */
+    .progressWrap{ width:100%; background: rgba(255,255,255,0.04); border-radius:10px; height:12px; overflow:hidden; margin-top:8px; }
+    .progressBar{ height:100%; width:0%; background: linear-gradient(90deg,#4fc3f7,#1976d2); transition: width 220ms ease; }
+
+    .progressText{ margin-left:8px; font-weight:600; color:#dff8ff; font-size:13px; }
+
+    /* small text */
+    .small{ font-size:12px; color:var(--muted); }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <div class="brand">
+        <h1>Secure Cloud Storage</h1>
+        <div class="subtitle">Client-side encryption • MinIO • Supabase Auth</div>
+      </div>
+      <div style="display:flex;align-items:center;gap:12px">
+        <div id="authStatus" class="small">Not authenticated.</div>
+      </div>
+    </header>
+
+    <div class="grid">
+      <!-- left column -->
+      <div>
+        <div class="card">
+          <h3>Authentication</h3>
+          <div class="row"><input id="email" placeholder="Email" type="text" /></div>
+          <div class="row"><input id="password" type="password" placeholder="Password" /></div>
+          <div class="row">
+            <button class="btn" id="signupBtn">Sign Up</button>
+            <button class="btn" id="signinBtn">Sign In</button>
+            <button class="btn danger" id="signoutBtn">Sign Out</button>
+          </div>
+          <div id="authNote" class="muted" style="margin-top:8px">Powered by Supabase</div>
+        </div>
+
+        <div class="card" style="margin-top:14px;">
+          <h3>Encrypt & Upload</h3>
+          <div class="row file-row"><input type="file" id="uploadFile" /></div>
+          <div class="row">
+            <button class="btn" id="uploadBtn">Encrypt & Upload</button>
+            <div id="spinnerWrap" style="display:inline-flex;align-items:center;gap:8px;margin-left:8px;">
+              <div id="spinner" style="display:none;"><span class="spinner" aria-hidden="true"></span></div>
+              <div id="statusShort" class="small">Ready.</div>
+            </div>
+          </div>
+
+          <div style="margin-top:10px">
+            <div class="progressWrap"><div id="progressBar" class="progressBar"></div></div>
+            <div style="display:flex;align-items:center;justify-content:space-between;margin-top:6px;">
+              <div id="progressLabel" class="small">Idle</div>
+              <div id="progressPct" class="progressText">0%</div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- right column -->
+      <div>
+        <div class="card">
+          <h3>Your Files</h3>
+          <div class="row" style="align-items:center;">
+            <button class="btn" id="refreshListBtn">Refresh List</button>
+            <div style="margin-left:auto;" class="muted">Files stored in MinIO</div>
+          </div>
+          <div id="fileList" class="muted">No files found.</div>
+        </div>
+
+        <div class="card" style="margin-top:14px;">
+          <h3>Download & Decrypt</h3>
+          <div class="row"><input id="downloadFileId" placeholder="Enter file_id" /></div>
+          <div class="row">
+            <button class="btn" id="downloadBtn">Download & Decrypt</button>
+          </div>
+          <div id="downloadStatus" class="muted" style="margin-top:8px"></div>
+        </div>
+
+        <footer>
+          Tip: the client encrypts files locally — the server only stores ciphertext.
+        </footer>
+      </div>
+    </div>
+  </div>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script>
+/* CONFIG */
+const SUPABASE_URL = "https://hadqtzjvysetatnvuooo.supabase.co";
+const SUPABASE_ANON_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImhhZHF0emp2eXNldGF0bnZ1b29vIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NjMxMjg4MjgsImV4cCI6MjA3ODcwNDgyOH0.47hPW3naL20UNG64wCOcnzdFv0ICZbQsyiewDg4QEks";
+const BACKEND_BASE = "http://localhost:5000";
+
+const supabase = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+
+/* Utilities */
+function bytesToBase64(bytes){ return btoa(String.fromCharCode(...bytes)); }
+function base64ToBytes(b64){ const s=atob(b64); const a=new Uint8Array(s.length); for(let i=0;i<s.length;i++) a[i]=s.charCodeAt(i); return a; }
+async function getAccessToken(){ const s = await supabase.auth.getSession(); return s.data?.session?.access_token || null; }
+async function updateAuthStatus(){ const s = await supabase.auth.getSession(); document.getElementById("authStatus").innerText = s.data?.session? ("Authenticated: "+s.data.session.user.email) : "Not authenticated."; }
+
+/* small UI helpers for progress & spinner */
+function setShortStatus(text){ document.getElementById("statusShort").innerText = text; }
+function showSpinner(show){ document.getElementById("spinner").style.display = show ? "block" : "none"; }
+function setProgress(pct, label){
+  const v = Math.max(0, Math.min(100, Math.round(pct)));
+  document.getElementById("progressBar").style.width = v + "%";
+  document.getElementById("progressPct").innerText = v + "%";
+  document.getElementById("progressLabel").innerText = label || "";
+}
+
+/* AUTH button handlers */
+document.getElementById("signupBtn").onclick = async () => {
+  const email = document.getElementById("email").value.trim();
+  const password = document.getElementById("password").value.trim();
+  const { error } = await supabase.auth.signUp({ email, password });
+  alert(error ? error.message : "Signup OK — check your email.");
+};
+
+document.getElementById("signinBtn").onclick = async () => {
+  const email = document.getElementById("email").value.trim();
+  const password = document.getElementById("password").value.trim();
+  const { error } = await supabase.auth.signInWithPassword({ email, password });
+  if (error) alert(error.message); else { await updateAuthStatus(); loadFiles(); }
+};
+
+document.getElementById("signoutBtn").onclick = async () => {
+  await supabase.auth.signOut();
+  await updateAuthStatus();
+  loadFiles();
+};
+
+/* FILE LIST */
+async function loadFiles(){
+  const token = await getAccessToken();
+  const listEl = document.getElementById("fileList");
+  if(!token){ listEl.innerHTML = "<div class='muted'>Sign in to see files.</div>"; return; }
+  try{
+    const res = await fetch(`${BACKEND_BASE}/list-files`, { headers: { "Authorization": "Bearer " + token }});
+    if(!res.ok) throw new Error("list failed");
+    const arr = await res.json();
+    if(!arr.length){ listEl.innerHTML = "<div class='muted'>No files found.</div>"; return; }
+    listEl.innerHTML = "";
+    arr.forEach(f => {
+      const el = document.createElement("div");
+      el.className = "fileItem";
+      el.innerHTML = `<div style="flex:1">
+                        <div style="display:flex;flex-direction:column;">
+                          <div style="font-weight:700;color:#eaf6ff;">${f.filename}</div>
+                          <div class="fileMeta">${f.id}</div>
+                        </div>
+                      </div>
+                      <div style="display:flex;gap:8px">
+                        <button class="btn" data-id="${f.id}">Download</button>
+                        <button class="btn danger" data-del="${f.id}">Delete</button>
+                      </div>`;
+      listEl.appendChild(el);
+    });
+    listEl.querySelectorAll('button[data-id]').forEach(b=>b.onclick=()=>downloadFile(b.getAttribute("data-id")));
+    listEl.querySelectorAll('button[data-del]').forEach(b=>b.onclick=()=>deleteFile(b.getAttribute("data-del")));
+  }catch(e){
+    console.error(e);
+    listEl.innerHTML = "<div class='muted'>Error loading files.</div>";
+  }
+}
+document.getElementById("refreshListBtn").onclick = loadFiles;
+
+/* UPLOAD flow with progress */
+document.getElementById("uploadBtn").onclick = async () => {
+  const fileEl = document.getElementById("uploadFile");
+  const file = fileEl.files[0];
+  if(!file) return alert("Select a file first!");
+  const token = await getAccessToken(); if(!token) return alert("Please sign in first.");
+
+  // reset UI
+  showSpinner(true);
+  setShortStatus("Reading file...");
+  setProgress(5, "Reading file");
+  try {
+    // 1) read file
+    const ab = await file.arrayBuffer();
+    const plainBytes = new Uint8Array(ab);
+    setProgress(18, "File read");
+
+    // 2) generate content key and iv
+    const contentKey = crypto.getRandomValues(new Uint8Array(32));
+    const iv = crypto.getRandomValues(new Uint8Array(12));
+    setShortStatus("Encrypting...");
+    setProgress(30, "Encrypting");
+    await new Promise(r=>setTimeout(r,120)); // tiny pause so UI updates
+
+    // 3) encrypt
+    const gcmKey = await crypto.subtle.importKey("raw", contentKey, "AES-GCM", false, ["encrypt"]);
+    const cipherBuffer = await crypto.subtle.encrypt({ name: "AES-GCM", iv }, gcmKey, plainBytes);
+    const cipherBytes = new Uint8Array(cipherBuffer);
+    setProgress(45, "Encrypted");
+
+    // 4) call /wrap-key
+    setShortStatus("Wrapping key...");
+    const raw_key_b64 = bytesToBase64(contentKey);
+    const wrapResp = await fetch(`${BACKEND_BASE}/wrap-key`, {
+      method:"POST",
+      headers:{"Authorization":"Bearer "+token,"Content-Type":"application/json"},
+      body: JSON.stringify({ raw_key: raw_key_b64, filename: file.name, size: cipherBytes.length })
+    });
+    if(!wrapResp.ok) throw new Error("/wrap-key failed: " + wrapResp.status);
+    const wrapJson = await wrapResp.json();
+    setProgress(55, "Key wrapped");
+
+    // 5) prepare JSON payload and send via XHR so we can report upload progress
+    setShortStatus("Uploading...");
+    const payloadObj = {
+      file_id: wrapJson.file_id,
+      storage_path: wrapJson.storage_path,
+      cipher_b64: bytesToBase64(cipherBytes),
+      iv: bytesToBase64(iv),
+      size: cipherBytes.length,
+      wrapped_key: wrapJson.wrapped_key_b64
+    };
+    const payloadStr = JSON.stringify(payloadObj);
+    const blob = new Blob([payloadStr], { type: "application/json" });
+
+    // XHR upload with progress
+    await new Promise((resolve, reject) => {
+      const xhr = new XMLHttpRequest();
+      xhr.open("POST", `${BACKEND_BASE}/upload-direct`, true);
+      xhr.setRequestHeader("Authorization", "Bearer " + token);
+      xhr.onload = () => {
+        if (xhr.status >= 200 && xhr.status < 300) {
+          resolve(xhr.responseText);
+        } else reject(new Error("upload-direct failed: " + xhr.status + " " + xhr.responseText));
+      };
+      xhr.onerror = () => reject(new Error("Network error during upload-direct"));
+      xhr.upload.onprogress = (ev) => {
+        if(ev.lengthComputable){
+          const percentOfUpload = ev.loaded / ev.total; // 0..1
+          // map upload to 55..95
+          const pct = 55 + Math.round(percentOfUpload * 40);
+          setProgress(pct, "Uploading");
+        }
+      };
+      xhr.send(blob);
+    });
+
+    // 6) finalize UI
+    setProgress(100, "Complete");
+    setShortStatus("Upload complete");
+    showSpinner(false);
+    // refresh list
+    loadFiles();
+  } catch (err) {
+    console.error(err);
+    showSpinner(false);
+    setShortStatus("Upload error");
+    setProgress(0, "Error");
+    alert("Upload failed: " + (err.message || err));
+  }
+};
+
+/* DELETE */
+async function deleteFile(file_id){
+  if(!confirm("Delete file?")) return;
+  const token = await getAccessToken(); if(!token) return alert("Sign in first");
+  const resp = await fetch(`${BACKEND_BASE}/delete-file`, { method:"POST", headers:{"Authorization":"Bearer "+token,"Content-Type":"application/json"}, body: JSON.stringify({ file_id })});
+  if(resp.ok) loadFiles(); else alert("Delete failed");
+}
+
+/* DOWNLOAD (server-stream -> unwrap -> decrypt) */
+async function downloadFile(file_id){
+  const status = document.getElementById("downloadStatus");
+  status.innerText = "Downloading...";
+  const token = await getAccessToken(); if(!token) return alert("Sign in first");
+  try{
+    const metaRes = await fetch(`${BACKEND_BASE}/get-download-meta?file_id=${encodeURIComponent(file_id)}`, { headers: {"Authorization":"Bearer "+token} });
+    if(!metaRes.ok) { status.innerText = "meta failed"; return; }
+    const meta = await metaRes.json();
+
+    const unwrapRes = await fetch(`${BACKEND_BASE}/unwrap-key`, { method:"POST", headers: {"Authorization":"Bearer "+token,"Content-Type":"application/json"}, body: JSON.stringify({ file_id })});
+    if(!unwrapRes.ok){ status.innerText = "unwrap failed"; return; }
+    const unwrapJson = await unwrapRes.json();
+    const rawKey = base64ToBytes(unwrapJson.raw_key_b64);
+    const iv = base64ToBytes(meta.iv || "");
+
+    const storageResp = await fetch(`${BACKEND_BASE}/download-file?file_id=${encodeURIComponent(file_id)}`, { headers: {"Authorization":"Bearer "+token} });
+    if(!storageResp.ok){ const t = await storageResp.text(); console.error(t); status.innerText = "download failed"; return; }
+    const encBuf = await storageResp.arrayBuffer();
+    const key = await crypto.subtle.importKey("raw", rawKey, "AES-GCM", false, ["decrypt"]);
+    const plain = await crypto.subtle.decrypt({ name: "AES-GCM", iv }, key, encBuf);
+    const blob = new Blob([plain]);
+    const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = meta.filename || "download.bin"; a.click();
+    status.innerText = "Downloaded.";
+  }catch(e){ console.error(e); document.getElementById("downloadStatus").innerText = "Download error: " + (e.message || e); }
+}
+document.getElementById("downloadBtn").onclick = () => {
+  const file_id = document.getElementById("downloadFileId").value.trim();
+  if(!file_id) return alert("Enter file id");
+  downloadFile(file_id);
+};
+
+/* Init */
+updateAuthStatus();
+loadFiles();
+supabase.auth.onAuthStateChange((event, session) => { updateAuthStatus(); loadFiles(); });
+</script>
+</body>
+</html>

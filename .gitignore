@@ -1,0 +1,15 @@
+# Ignore Python venv folders
+.venv/
+venv/
+
+# Ignore cached python files
+__pycache__/
+*.pyc
+
+# Ignore editor/project OS files
+.vscode/
+.idea/
+.DS_Store
+
+# Ignore secrets
+.env
